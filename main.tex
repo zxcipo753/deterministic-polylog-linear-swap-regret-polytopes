@@ -1,0 +1,351 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=1.04in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,booktabs,microtype}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\hypersetup{pdftitle={Constant Linear Swap Regret in Polyhedral Self-Play with Bounded-Height Feedback},pdfauthor={Peiwei Wu and Qian Peng}}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\poly}{\operatorname{poly}}
+\newcommand{\Aff}{\operatorname{Aff}}
+\newcommand{\R}{\mathbb R}
+\newcommand{\gain}{\operatorname{gain}}
+\newcommand{\modeA}{\textnormal{(A)}}
+\newcommand{\modeB}{\textnormal{(B)}}
+\setlength{\emergencystretch}{1em}
+\title{Constant Linear Swap Regret in Polyhedral\\Self-Play with Bounded-Height Feedback}
+\author{Peiwei Wu\thanks{Corresponding author: Peiwei Wu (\href{mailto:wupeiwei@zxcipo753.org}{wupeiwei@zxcipo753.org})} and Qian Peng}
+\date{December 27, 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+On compact rational polytopes given by inequalities, deterministic indexed self-play achieves cumulative linear swap regret bounded by a polynomial in the input size alone when full-information loss differences at vertices have known polynomial bit length. The bound holds on every time interval, with polynomial space and worst-case bit work per round. We assume normalized multi-affine losses and access to the current loss vector at rational plays to requested precision. Without the height promise we obtain polynomial dependence on input size and $\log(T+1)$ for prefix regret, work per round and space. Players see only their own feedback and deliberately signal through actions, with every round charged. We implement a sparse equilibrium computation despite one-way information flow. Players can evaluate feedback inside private intervals, and failed consistency tests supply channels for later plays. A finite counter and local remainder updates realize the resulting rational plans with bounded discrepancy.
+\end{abstract}
+
+\section{Introduction}
+Suppose player 1 changes the losses of player 2, while player 2 has no effect on player 1. The second player might learn the first player's entire schedule and still have no way to request a particular action during a search. With several such predecessors the relevant time interval may be an intersection known to the receiver alone.
+
+This difficulty arises in the question of Pollatos and Marchesi \cite{pm} about polylogarithmic linear swap regret on general polytopes. Their Theorem~1 gives $\widetilde O(\poly(D)T^{1/3})$ on compact inequality descriptions of binary size $D$, and $O(n^2 M^4\log(T+1))$ in perfect-recall extensive form with at most $M$ terminal sequences per player. They control how the fixed point of an evolving deviation moves. We use fixed points only during a finite search. The question becomes how to implement and coordinate several searches when influence can run in just one direction.
+
+\subsection{Information and guarantees}
+There are $n$ indexed players. Player $i$ has a nonempty compact rational polytope $P_i$ given by linear inequalities. Its fixed loss $L_i:\prod_j P_j\to[-1,1]$ is affine separately in every argument. Put
+\[
+ \gain_i(x,\phi)=L_i(x)-L_i(\phi(x_i),x_{-i}),\qquad
+ R_i(I)=\max_{\phi\in\Aff(P_i,P_i)}\sum_{t\in I}\gain_i(x^t,\phi).
+\]
+Here $I$ is a consecutive interval of rounds and $R_i(T)$ abbreviates $R_i([1,T])$. One affine self-map, possibly with a translation, is used throughout the interval. Its images on an affine basis in $P_i$ determine it, and the admissible images form a closed subset of a compact product. Thus the maximum exists.
+
+Players start together and know their indices, $n$, a common size bound $D$ and the algorithm and encoding conventions. The description lists players and polytopes, so dimensions and row counts are bounded by $D$. Only $P_i$ is given privately to $i$. After simultaneous play it observes its own linear loss functional on the direction space of $P_i$, sufficient for all own loss differences at that profile. At rational plays of bit length $b$ the current coefficients are available to absolute error $2^{-p}$ in $\poly(D,b,p)$ bit operations under a fixed access convention with a public polynomial cost bound. We charge that cost and allow arbitrary errors within tolerance. No past measurement is refined.
+
+Uncoupled means that, given the public data, index and $P_i$, identical local feedback histories give identical next actions. Players intentionally signal through play. There is no observation of opponents' actions, off-play query, joint preprocessing, external message or random seed. We use this indexed interpretation of the information restriction in \cite[Sections 3 and 5.4, Appendix I]{pm}. Anonymity or a prohibition on signaling would impose further restrictions.
+
+\begin{theorem}[Self-play]\label{thm:main}
+There are uniform deterministic uncoupled rules with the following guarantees when all players follow them. The horizon is unknown.
+\begin{itemize}
+\item[\modeA] With the precision access above, simultaneously for every player and prefix,
+$R_i(T)\le\poly(D,\log(T+1))$. Space and worst-case work per round in bits obey the same type of bound.
+\item[\modeB] Suppose also that the feedback differences in the vertex bases of Section~\ref{sec:geometry} at joint vertices are rational with numerator and denominator of at most $h$ bits for a public $h=\poly(D)$. Then $\sup_I R_i(I)\le\poly(D)$ for every player, over \emph{all finite intervals}. Worst-case bit work per round and total working storage are $\poly(D)$. Only $\poly(D)$ initial plays require feedback.
+\end{itemize}
+\end{theorem}
+
+Mode \modeB\ includes explicitly listed rational multi-affine polynomials. Vertex coordinates have polynomial bit length by determinants. A common denominator at a profile is obtained by multiplying all listed coefficient denominators and all coordinate denominators there, since each monomial uses each argument at most once. The same reasoning applies to differences. The height promise concerns vertices only. Both modes require feedback at mixed rational plays. Section~\ref{sec:limit} explains a limitation of a strict per-round budget under succinct precision access.
+
+\subsection{What has to be implemented}
+On a simplex the extreme deviations send each vertex to a vertex. Mai \cite[Theorem 2.1]{mai} obtains constant self-play swap regret for explicit finite games in an exact-real arithmetic model. Even a cube with $2d$ inequalities has $2^d$ vertices. Dependence on the action count in that reduction would lose polynomial dependence on the description. Adversarial linear swap regret \cite{af} allows losses that need not come from a fixed game in self-play. Our rules give no adversarial guarantee.
+
+Farina and Pipis \cite[Theorem 4.4 and Lemma D.1]{fp} give a centralized exact equilibrium algorithm using separation and utility gradients. We use their good-enough responses and the compact lift of \cite[Proposition 2]{pm}. Communication in uncoupled procedures has a substantial history, including the Nash setting of Hart and Mansour \cite{hm}. Here a sender may never learn that anybody detected its action.
+
+\begin{theorem}[Distributed construction of plans]\label{thm:sim}
+A plan assigns vertices to a rational half-open partition of $[0,1)$. Fix $\epsilon=2^{-l}$, $l\ge0$ integral, in \modeA, and put $\epsilon=0$, $l=0$ in \modeB. In $\poly(D,1+l)$ actual plays, with polynomial bit work and storage in the same parameters, each player obtains its own plan $a_i$. The union partition has polynomially many cells with polynomial-bit endpoints. For every $i$ and $\phi\in\Aff(P_i,P_i)$,
+\begin{equation}\label{eq:integral}
+ \int_0^1\gain_i(a(u),\phi)\,du\le\epsilon .
+\end{equation}
+The players need neither the union partition nor the other final plans to execute their own.
+\end{theorem}
+
+The integral describes an approximate linear correlated equilibrium, exact in \modeB. A local linear program preserves inherited interval lengths while adding few cuts. Rational curves let each receiver evaluate a trial at a privately chosen parameter. Switching between a trial and a proposed plan one player at a time either validates the required feedback or identifies a channel. Finally, bounded denominators let players agree on which side of every cut to play without maintaining a growing clock. We prove this last step first.
+
+\section{Executing private rational partitions}\label{sec:clock}
+A binary van der Corput sequence gives logarithmic prefix discrepancy \cite{kn}. Repeating a finite dyadic grid instead would bias every non-dyadic cut. We use the grid for the coarse decision and correct the one bin that can straddle a cut.
+
+\begin{lemma}[Local comparisons]\label{lem:clock}
+Suppose each player knows a private list of cuts in $(0,1)$, all with reduced denominator at most $2^B$ for a common positive integer $B$. Deterministic local comparisons can be made consistent at every round with a single point in $[0,1)$. For every cut $c$ in the union, the number of points below $c$ in a prefix of length $s$ differs from $sc$ by at most $2B+2$. Each player with $k$ cuts uses $O((1+k)B)$ bits for comparisons and polynomial work in this quantity per round.
+\end{lemma}
+\begin{proof}
+Set $w=2B+1$ and $M=2^w$. Cycle a $w$-bit counter from $0$ through $M-1$. Reverse its $w$ bits to obtain the current bin index $j$. Distinct possible cuts are separated by at least $2^{-2B}$, so each bin $[j/M,(j+1)/M)$ contains at most one distinct cut.
+
+Write $Mc=a+\theta$, $a=\lfloor Mc\rfloor$, $\theta=r/q\in[0,1)$, $q\le2^B$. Report below for $j<a$ and at or above for $j>a$. On visit $v=1,2,\ldots$ to bin $a$, report below exactly when
+\[
+ \lfloor v\theta\rfloor-\lfloor(v-1)\theta\rfloor=1.
+\]
+Add $r$ to a residue initially zero, report the carry and reduce modulo $q$. A cut at the left boundary never causes a carry. Players sharing a cut make identical decisions, and all other comparisons are forced by the bin. A point realizing all comparisons exists in that bin. Players only need to locate their own half-open piece.
+
+Let $C_a$ count visits to bins strictly before $a$ in the prefix. Complete cycles are exact. Split the partial cycle into at most $w$ aligned binary blocks of sizes $2^d$. Reversal gives one bin in each of $2^d$ equal consecutive groups of bins, since the $d$ low bits vary freely. Only one group can be partial at a boundary. Thus $|C_a-sa/M|\le w$ for all $0\le a\le M$. With $V=C_{a+1}-C_a$, the count below $c$ is
+\[
+ C_a+\lfloor V\theta\rfloor=(1-\theta)C_a+\theta C_{a+1}
+             +\lfloor V\theta\rfloor-V\theta .
+\]
+Interpolation gives error at most $w+1$. Only the counter, the cut data and their residues are stored.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main} from Theorem~\ref{thm:sim}]
+Take the public denominator exponent $B=B_*$ from Lemma~\ref{lem:height} and let $K_*$ bound the number of joint cells, with $w=2B+1$. Subtracting two cut counts bounds each cell's prefix discrepancy by $2(w+1)$, also for outer cells. Subtracting prefixes doubles this bound on an arbitrary interval. Since each gain is constant on a joint cell and bounded by two in absolute value, the gain on any $s$ consecutive execution rounds is at most
+\begin{equation}\label{eq:realize}
+ s\epsilon+8K_*(w+1).
+\end{equation}
+This holds before maximizing. In \modeB\ perform setup once and charge at most two for each setup round intersecting the interval. The finite state of Lemma~\ref{lem:clock} suffices forever.
+
+In \modeA\ run epochs of total lengths $H=1,2,4,\ldots$, with $\epsilon=1/H$. Start a fresh construction inside each epoch, truncating it if necessary. Charge at most twice its polynomial setup bound and use \eqref{eq:realize} for the rest, where $s\epsilon\le1$. There are at most $1+\lfloor\log_2 T\rfloor$ epochs through round $T$, each with $l\le\log_2 T$. Their sum has the asserted polynomial bound. Epoch counters fit in the stated space.
+\end{proof}
+
+\section{A local search with prescribed masses}\label{sec:geometry}
+We turn to Theorem~\ref{thm:sim}. A group $J$ of players already able to exchange data must refine an inherited partition. The group cannot change the mass of an inherited interval. We first specify the trials it needs, postponing their realization to Section~\ref{sec:curve}.
+
+\subsection{Coordinates and deviation matrices}
+Maximize each slack by rational linear programming. Rows with zero maximum are affine equalities. Averaging positive witnesses for the other rows gives simultaneous strictness in that equality space, hence the affine hull. A singleton has empty feedback and zero regret and always plays its unique vertex. Otherwise choose vertices $v_{i0},\ldots,v_{id_i}$ spanning the hull affinely. Starting with one vertex, maximize and minimize a basis of normal functionals to the current span until an extremum leaves it. Use lexicographic optimization to select vertices deterministically. Define
+\[
+ x_i=v_{i0}+\sum_{a=1}^{d_i}z_{ia}(x_i)(v_{ia}-v_{i0}),\qquad
+ F_{ia}(x)=L_i(v_{ia},x_{-i})-L_i(v_{i0},x_{-i}).
+\]
+The chart feedback $F_i$ is independent of $x_i$ and lies in $[-2,2]^{d_i}$. Applying the observed functional to the basis differences gives it with polynomially many extra precision bits. By the vertex determinant bounds and inversion of a nonsingular basis minor, a public $C\ge1$ with $\log C=\poly(D)$ bounds $\|z_i(x)-z_i(x')\|_1$ throughout each polytope. Indeed coordinate extrema occur at vertices, and all vertex coordinates and inverse entries have polynomial bit length. A sup-norm error $e'$ in $F_i$ costs at most $Ce'$ in any gain.
+
+We recall the slack lift \cite{pm} to specify its bit bounds. For a nontrivial player drop the equality rows after restricting to the affine hull. The slack map is injective, since a kernel direction would give a line. Its image is
+\[
+ S=\{s\ge0:Bs=b\}=(s^0+W)\cap\R_+^m,\qquad W=\ker B,\quad s^0>0.
+\]
+Here $s^0$ is the average just constructed. Boundedness implies $W\cap\R_+^m=\{0\}$. Separating $W$ from the probability simplex gives $w>0$ perpendicular to $W$. Normalize by $w^\top s^0=1$ and maximize the common coordinate floor by LP to obtain rational data. Write
+\[
+ Y_i=\{A\ge0: BAs^0=b,\ BAW=0\},
+\]
+using a basis in the last equality. This polytope contains the identity and the positive anchor $s^0w^\top$. It is bounded since $A_{ab}s^0_b\le(As^0)_a$ and $As^0\in S$. It represents every affine self-map, including boundary maps. Indeed, for a row $g^\top s+c$ nonnegative on $S$, LP duality gives $B^\top u\le g$ and $b^\top u+c\ge0$. The nonnegative vector $g-B^\top u+(b^\top u+c)w$ represents the row on $S$. The rowwise construction preserves the affine space because $S$ spans it.
+
+Write the product for $J$ as $Y=\{y\ge0:Ey=e\}$ with $r$ entries, dropping redundant equations and singleton factors. Let $r_*$ be a common polynomial upper bound for the sum of the entry counts over all players. Rational elimination gives polynomial-bit data. In a rational chart of the equality space, $Y$ has inner and outer balls of radii $r_0,R_0$ with polynomial-bit bounds. For the inner ball use half the smallest anchor coordinate divided by an upper bound for the chart's linear operator norm. The entry bounds above suffice for the outer ball. For any \emph{rational} query in $Y$, solve $As=s$, $s\in S$ separately for each player. Brouwer's theorem ensures feasibility and rational LP gives polynomial-bit fixed points in the size of the query and input. We need no continuity of this selection.
+
+\subsection{Support and denominators}
+Let the inherited cells be $I_k$ of positive lengths $p_k$, $1\le k\le K$. For each cell suppose that a trial on a rational tuple $a$ of the group returns its members' feedback to coordinate error $\delta$ against a fixed external vertex profile $b_k$. The same unknown $b_k$ is used for every trial for that cell. Define
+\[
+ g_{ka}(y)=\sum_{i\in J}F_i(a,b_k)\cdot
+ [z_i(a_i)-z_i(\phi_{y_i}(a_i))].
+\]
+The notation $(a,b_k)$ assembles the full profile in player order. The expression is affine in $y$, and separately affine in $a$ for fixed $y$, since each own feedback omits its own argument. Only vertex tuples go into the final lists $\mathcal A_k$. With stored feedback write $\widehat g_{ka}(y)=\beta_{ka}+c_{ka}^\top y$. Duplicate trials may keep distinct labels. Solve
+\begin{equation}\label{eq:master}
+ \min_{q\ge0}\max_{y\in Y}\sum_{k,a} q_{ka}\widehat g_{ka}(y),
+ \qquad \sum_{a\in\mathcal A_k}q_{ka}=p_k .
+\end{equation}
+Dualizing the inner maximum gives objective $\sum q_{ka}\beta_{ka}+e^\top u$ and inequalities $E^\top u\ge\sum q_{ka}c_{ka}$ with $u$ free. Split $u$ and add slacks. A basic optimum has at most $K+r$ positive masses, since there are only $K+r$ rows. Rational LP and basis extraction take polynomial time for the generated lists. In each inherited cell place the positive masses consecutively in label order. Since every cell needs a mass, the group creates at most $r$ new cuts. The identity yields exactly zero even with rounded coefficients. Taking identity for all but one member tests any individual deviation.
+
+Groups will be processed in an acyclic order, inheriting the union of predecessor cuts. Thus $K_*=1+nr_*$ bounds even the total number of cells. We give a common denominator bound that does not multiply the costs of shared ancestors. In \modeA\ set $\tau=\epsilon/2$ and choose the least positive $h$ with $2^{-h}\le\tau/(1024 n^2C)$. Clip feedback to $[-2,2]$ and round to this mesh. In \modeB\ use the promised $h$ and store exact vertex feedback. Let $H\ge2$ bound the numerator and denominator bits of all LP and objective coefficients except the masses $p_k$. This bound is polynomial in $D,h$ because only vertices and stored feedback occur. In particular, no intermediate fixed point enters $H$. Put
+\[
+ R=K_*+r_*+2,\qquad U=20R^3(H+1),\qquad B_*=(n+2)U+10 .
+\]
+
+\begin{lemma}\label{lem:height}
+All endpoints and basic optimal values in one such order have a common denominator at most $2^{B_*}$.
+\end{lemma}
+\begin{proof}
+Suppose all prior endpoints have common denominator $Q$. Scale each row by the product of its basis-matrix denominators alone, excluding the right-hand side. The integer entries have magnitude at most $2^{(R+1)H}$ and the scaled right-hand sides still have denominators dividing $Q$. After removing redundant rows, the basis determinant has absolute value at most $R!2^{R(R+1)H}$. Include its absolute value and the product of at most $R$ active objective denominators in a factor $d\le2^U$. Cramer's rule gives common denominator $Qd$ for the new cuts and value. Append each group's factor once, including on incomparable branches. Starting at one requires at most $n$ factors.
+\end{proof}
+
+In \modeB\ now take $\tau=2^{-B_*-2}$. A basic optimum at most $\tau$ must be zero by the lemma and identity. In both modes take the largest dyadic power of two
+\begin{equation}\label{eq:delta}
+ \delta\le\min\{\tau/(4096n^2C),2^{-2h-8}\}.
+\end{equation}
+Distinct vertex feedback values in \modeB\ are separated by at least $2^{-2h}$ when unequal in a coordinate. Continued fractions recover the unique reduced rational within $\delta$ of a trial reading with denominator at most $2^h$. In \modeA\ the aggregate storage error on $Y$ is at most $nC(\delta+2^{-h})<\tau/128$.
+
+Every cell has length at least $2^{-B_*}$. Use its first interior point of the form $(2a+1)2^{-B_*-4}$. Such points exist and have distance at least $\Delta=2^{-2B_*-5}$ from \emph{every} potential cut, known or unknown, by subtracting rationals of unequal reduced denominators. We call these points safe.
+
+\subsection{Generating a polynomial list}
+\begin{lemma}\label{lem:search}
+Under the trial assumption, polynomially many trials and polynomial bit work in $D,1+l$ suffice to obtain value at most $\tau$ in \eqref{eq:master}.
+\end{lemma}
+\begin{proof}
+For a rational $y\in Y$ start each cell at the product of the fixed points above. Its true aggregate gain is zero for all external profiles. Following the response method of \cite{fp}, replace one member at a time by a vertex. Express its current point as a convex combination of at most $d_i+1$ vertices. Test each substitution and choose the least estimated aggregate, breaking ties deterministically. By separate affinity the true gain increases by at most $2nC\delta$ per member.
+
+For the decomposition, find a vertex $v$ of the minimal face of $x$ by lexicographic LP on the tight rows. Unless $x$ is a vertex, extend the ray from $v$ through $x$ to the next boundary. For the hit row $f(z)\le b$ with linear $f$, the point is
+\[
+ v+(x-v)\frac{b-f(v)}{f(x)-f(v)} .
+\]
+The face dimension decreases and $x$ lies between the two points. In homogeneous coordinates each step is multiplication by a matrix depending only on the vertex and row, up to scale. Clearing each matrix separately and multiplying at most $d_i$ matrices costs polynomial bits, as do the resulting convex weights.
+
+Record a fresh trial at the final vertex tuple $a_k$. Including storage, its value at $y$ is at most $2n^2 C\delta+\tau/128<\tau/4$. Retain the affine function $G=\sum_k p_k\widehat g_{k a_k}$ and its labelled tuples. Then $G(y)<\tau/4$ and $|G|\le M_0=2n+1$ on $Y$.
+
+Run the rational central-cut ellipsoid method in the chart of $Y$ \cite{gls}. Outside $Y$ use the central weakening of a violated inequality. At a feasible center $y$ retain the halfspace $G(y')\ge G(y)$. A constant $G$ suffices alone. In dimension zero use one query, and in dimension one bisect. If a point in $Y$ beat $\tau$ for every retained function, mixing it with the inner ball with weight $\tau/(8M_0)$ on that ball would leave all values above $\tau-2M_0\tau/(8M_0)>\tau/4$. A ball of radius $r_0\tau/(8M_0)$ would therefore survive every cut. The rounded ellipsoid volume bound excludes this after polynomially many steps in dimension and $\log(8M_0R_0/(r_0\tau))$. Cut normals have polynomial bit length independently of the center by the vertex storage bound and Lemma~\ref{lem:height}. Thus the bit-complexity version of the method applies even to these adaptive cuts.
+
+It follows that $\max_{y\in Y}\min_G G(y)\le\tau$. Finite minimax (equivalently, restrict $Y$ to mixtures of its vertices) gives a distribution on retained functions with maximum at most $\tau$. Multiply each function's probability by $p_k$ for its tuple in cell $k$. This is feasible for \eqref{eq:master}, so its basic optimum is at most $\tau$. Each feasible center uses at most $K_*[1+\sum_{i\in J}(d_i+1)]$ trials.
+\end{proof}
+
+\section{Evaluating private intervals}\label{sec:curve}
+A predecessor can send its breakpoints downstream but may be unable to hear which cell the receiver wants. Even a uniform grid fine enough to hit every cell could be exponentially large. Instead the predecessor plays a rational curve at a polynomial number of public arguments. A receiver can then evaluate its own feedback at a private safe point. All actions on this curve must be feasible, including those near a jump.
+
+\subsection{Smoothing a plan}
+For internal cuts $b_1<\cdots<b_f$ set $J_0=2B_*+6$, $\kappa=\delta/(128n)$ and take the least positive $m_0$ with $K_*3^{-2m_0}\le\kappa$. Use the following product in the spirit of Newman's rational approximation \cite{newman}.
+\[
+ P(z)=\prod_{k=0}^{J_0}(z+2^{-k})^{2m_0},\quad
+ H(z)=\frac{P(z)}{P(z)+P(-z)},\quad h_j(t)=H(t-b_j).
+\]
+The denominator never vanishes and $0\le H\le1$. For $\Delta\le z\le1$ one scale lies in $[z/2,z]$. Its reflected factor has absolute ratio at most $1/3$ before exponentiation, and all other ratios are at most one. Thus $1-H(z)\le3^{-2m_0}$ and $H(-z)$ obeys the same bound.
+
+Use weights $(\prod_{j<k}h_j)(1-h_k)$ for the first $f$ actions, $1\le k\le f$, and $\prod_{j\le f}h_j$ for the last. They telescope to one without requiring monotonicity. At a safe point the intended vertex has weight at least $1-\kappa$ by summing the errors of at most $K_*$ factors. Replacing a vertex by this mixture changes any chart feedback coordinate by at most $4\kappa$ with other players fixed.
+
+Set $d_0=2m_0(J_0+1)$ and $d=K_*d_0$. For $|z|\le1$ the denominator of $H$ is at most $2^{d_0+1}$ and at least $2^{-m_0J_0(J_0+1)}$ by the nonnegative-argument summand. Normalize each fraction by dividing both parts by the upper bound. The product denominator of the whole curve is between
+\[
+ \mu=2^{-K_*[m_0J_0(J_0+1)+d_0+1]}\quad\text{and}\quad 1 .
+\]
+Filling in missing factors gives degrees at most $d$ for every numerator and denominator. Constant actions use denominator one. All these products have polynomial-bit rational coefficients and polynomial-bit values at polynomial-bit rational arguments.
+
+\subsection{Noisy rational interpolation}
+For simultaneous curves and constants, separate affinity writes each observed chart coordinate as $p/q$ of degrees at most $N=nd$, with $m=\mu^n\le q\le1$ on $[0,1]$. Take the product of the individual denominators. No player needs to know this product. Denote the degree-$b$ grid by $\mathcal G_b=\{j/b:0\le j\le b\}$ for $b>0$ and $\mathcal G_0=\{0\}$. The Lagrange interpolation norm on the unit interval is at most $L_b=(b+1)\max(1,b)^b$, by bounding each factor of the cardinal polynomials.
+
+\begin{lemma}\label{lem:trial}
+From readings $f_s$ of error at most $\eta$ on $\mathcal G_{2N}$, a receiver can evaluate the coordinate at any private polynomial-bit $u\in[0,1]$ to error at most $2\eta L_{2N}/m^2$ in polynomial time for polynomial-bit data.
+\end{lemma}
+\begin{proof}
+Use rational LP to find polynomials $p',q'$ of degrees at most $N$ satisfying
+\[
+ m\le q'(s)\le1,\quad |p'(s)-f_s q'(s)|\le\eta
+ \quad(s\in\mathcal G_{2N}),\qquad m\le q'(u)\le1 .
+\]
+The true pair is feasible over the reals, so rational LP supplies a polynomial-bit solution. At each grid point $|p'q-pq'|\le2\eta$. Interpolate this polynomial of degree at most $2N$ and divide by $q(u)q'(u)\ge m^2$. The constraint at $u$ suffices even if $q'$ vanishes elsewhere.
+\end{proof}
+
+A trial consists of $2N+1$ actual plays. The group holds its trial tuple fixed throughout. External players use their assigned curves or baseline vertices. Choose dyadic $\eta\le\delta m^2/(8L_{2N})$ within a factor two of this upper bound. Each member evaluates at the fixed safe point of the inherited cell and rounds with additional error at most $\delta/4$. The error relative to the intended external vertices is at most $\delta/4+\delta/4+4n\kappa<\delta$. Each participant keeps its own curve or constant under the public trial label. Both the trial and subsequent comparisons use newly observed feedback.
+
+\section{Testing a plan and obtaining a channel}\label{sec:test}
+Consider the profiles of curves $X(s)$ for a recorded trial and $Y(t)$ for the proposed final plans. A test must account for interactions. For example, the scalar feedback $xy+xz+yz-2xyz$ of a fourth player is the majority function at Boolean corners. Switching a single opponent at either $000$ or $111$ leaves it unchanged, yet the full change is one. Switching through $100$ and $110$ detects the change at the second step.
+
+For every pair $(s,t)\in\mathcal G_N^2$ play the $n+1$ profiles
+\[
+ Z^j=(Y_1(t),\ldots,Y_j(t),X_{j+1}(s),\ldots,X_n(s)),
+ \qquad 0\le j\le n.
+\]
+Only player $j$ switches between $Z^{j-1}$ and $Z^j$. Set $D_{ij}=F_i(Z^j)-F_i(Z^{j-1})$. For all parameters,
+\begin{equation}\label{eq:switch}
+ F_i(Y(t))-F_i(X(s))=\sum_{j\ne i}D_{ij}(s,t).
+\end{equation}
+The omitted term is zero. After multiplying by the product of all trial and proposed denominators, each coordinate of $D_{ij}$ is a polynomial of separate degrees at most $(N,N)$. Indeed each player's curve contributes at most $d$ to each degree, including unused denominator factors. The product lies in $[m^2,1]$. Tensor interpolation of the numerator gives
+\[
+ \sup_{[0,1]^2}|D_{ij,a}|\le W_*\max_{\mathcal G_N^2}|D_{ij,a}|,
+ \qquad W_* = L_N^2/m^2 .
+\]
+
+Let $P_*=n(n-1)+1$ and $\omega=\delta/(64nP_*W_*)$. Each test or repeat reading has coordinate error at most $\omega/32$. In pass $b$ a receiver $i$ marks a missing edge $j\to i$ if an observed switch difference exceeds $b\omega$ in absolute value on any coordinate of an active trial (defined below). If unmarked, on each such trial
+\begin{equation}\label{eq:small}
+ \sup |D_{ij,a}|\le W_*(P_*+1)\omega\le\delta/(32n).
+\end{equation}
+
+For a marked edge the receiver stores its first witness, including pass, label, grid indices, sender, coordinate and both readings. To transmit a bit, repeat the context with $j$ choosing its old or new action. All other players have the same action on both sides. The repeat reading is within $\omega/16$ of the corresponding stored reading, while the two stored readings differ by more than $\omega$. Nearest-reading decoding is exact. The sender need not know the witness or even the receiver. For one bit it sweeps all previously completed validation contexts for that sender, using the same bit throughout. Each player archives its exact local trial and proposed actions under the pass, label and grid indices, even after a plan changes. Receivers listen only at their own witnesses. Replays never become trials or validation contexts.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Quantity in order of choice & Value or sufficient upper bound\\
+\midrule
+Stored format and target in \modeA & $\tau=\epsilon/2$, \ $2^{-h}\le\tau/(1024n^2 C)$\\
+Stored format and target in \modeB & given $h$, then $B_*$, then $\tau=2^{-B_*-2}$\\
+Trial error $\delta$ & $\min\{\tau/(4096n^2C),2^{-2h-8}\}$\\
+Mixture error $\kappa$ & $\delta/(128n)$\\
+Trial reading error $\eta$ & $\delta m^2/(8L_{2N})$\\
+Switch threshold increment $\omega$ & $\delta/(64nP_*W_*)$\\
+Test and replay reading error & $\omega/32$\\
+\bottomrule
+\end{tabular}
+\caption{Precision in chart coordinates. The stored format determines the endpoint bound; $\delta$ then determines the degrees and denominator floor. Reading tolerances can be rounded down to the next power of two.}
+\label{tab:precision}
+\end{table}
+
+\section{The distributed construction}\label{sec:calendar}
+Only a receiver knows which incoming edges it has marked. We describe a fixed calendar that works with this asymmetric information. Edges start empty and remain frozen during each pass. Every message below is sent by the bit sweeps of Section~\ref{sec:test}. Labels and fields are padded to public bounds. An absent record has a separate presence bit, so a zero payload remains meaningful.
+
+\subsection{One pass}
+\paragraph{Find the group.}
+Each player originates a record containing its index and incoming list. For $n$ synchronous layers, each sender broadcasts a source-indexed table of all records it had at the start of the layer. A receiver decodes from its frozen incoming edges. After these layers a player knows exactly the lists of all vertices reaching it, including itself, by propagation along shortest paths. No outside vertex has an edge into this set. Each player therefore knows its own strongly connected component $J$, all strict ancestors of $J$ and its rank, one plus the maximum path length ending at $J$ in the condensation graph. Members agree on the least-indexed leader. Each rank is at most $n$.
+
+\paragraph{Build in rank order.}
+Reserve slots in lexicographic order of (rank, leader), both indices running from $1$ to $n$. In each trial of a slot, every lower-ranked player uses its fixed curve for this pass. Equal or higher ranked nonmembers play their baseline vertices. This rule requires only one's own rank and membership, even in an empty slot. A member of the active group follows the requested tuple. Idle members use a baseline for padding. Trial labels specify pass, slot and reserved trial number. All players retain their local prescriptions even for padding.
+
+After each rank, forward its plans for $n$ layers as above. Thus an active group can take the union of all strict ancestors' cuts, starting with $[0,1)$ if there are none. It chooses one safe point in each inherited cell. The leader receives the members' polytope descriptions, runs Lemma~\ref{lem:search}, sends each trial tuple and evaluation point to the members before the grid plays, and collects their rounded evaluations afterwards. Each exchange uses padded forwarding within the component, which has the necessary directed paths. Other players participate in replays but need no data from the group.
+
+For a fixed inherited cell, even unrelated lower-ranked players prescribe the same intended vertices at its safe point throughout the search. Other nonmembers are constant. Thus Lemma~\ref{lem:trial} gives exactly the trial interface of Section~\ref{sec:geometry}. The leader sends every member the plan, the final vertex trial label for each positive piece and its safe point. Every member retains these records. These labels alone are active for the group's receivers.
+
+\paragraph{Reuse.}
+The first pass computes all plans afresh. In later passes reuse a plan, including its original labels and evaluation points, exactly when the entire labelled incoming subgraph is unchanged. This subgraph consists of the vertices reaching the player and all their incoming lists. For each ancestor its own subgraph is the part reaching that ancestor inside this subgraph. Hence it too is unchanged. Induction in rank proves that every reused plan still refines the very same predecessor plans. A merger or any change of the incoming subgraph causes a new search. Consequently the support and common denominator bounds apply within every pass, counting a reused basis once in the current acyclic order.
+
+\paragraph{Validate.}
+Test every trial label from this and all earlier passes against the current curves. Each receiver uses only its active labels to mark missing incoming edges. Commit all marks at the end of the pass. Perform exactly $P_*$ passes. No player has to recognize global termination.
+
+\subsection{Correctness and resources}
+\begin{proof}[Proof of Theorem~\ref{thm:sim}]
+Some pass adds no edge, since at most $n(n-1)$ edges can be added. If another pass follows, every plan and active label is reused. Thus all true switch differences on active labels are unchanged. Two measured differences can differ by at most $4\omega/32$, less than the threshold increase $\omega$. No new edge can appear. Induction gives a final pass with no additions. Newly created padding labels cannot affect the argument.
+
+Fix a positive piece of a final group plan, its recorded trial at safe point $s$, and any joint final cell inside the piece. Choose a safe $t$ in that cell. The intended vertices in the trial and cell coincide for all group members and all strict ancestors. For ancestors this follows from refinement and reuse, even when the trial comes from an earlier pass. For such a sender the two soft actions each put weight at least $1-\kappa$ on the same vertex. The switch therefore costs at most $8\kappa$ per feedback coordinate, with all other actions held fixed. Every other sender lacks an edge to the receiver, so \eqref{eq:small} applies. By \eqref{eq:switch}, removing the soft mixtures at both ends costs in total at most
+\[
+ 8n\kappa+n\max\{8\kappa,\delta/(32n)\}\le\delta/8
+\]
+for the difference between the two true vertex feedback coordinates. In \modeB\ rational separation forces equality. In \modeA\ the gain error summed over the group is at most $\tau/128+nC\delta/8$, including storage. The joint cell lengths inside each piece sum to its master mass. Integrating gives a group upper bound of zero in \modeB\ and at most $\tau+\tau/128+nC\delta/8<\epsilon$ in \modeA. Taking identities for the other members gives \eqref{eq:integral}.
+
+For uniformity, first bound lift dimensions and heights from $D$, then use Table~\ref{tab:precision}. All degrees and logarithms of reciprocal tolerances are polynomial in $D,1+l$. The search uses polynomially many centers with polynomial-bit rational tuples. The number $A$ of reserved labels over the $P_*n^2$ slots is polynomial by Lemma~\ref{lem:search}. Each label costs $2N+1$ trial plays. Validation costs at most $P_* A(n+1)(N+1)^2$ plays. One bit sweep uses at most $P_* A(N+1)^2$ plays for its sender. The fields before this multiplication are polynomial in number and length, from the padded tables, trial tuples, readings and plan descriptions. No sweep is itself swept. Even retaining all local prescriptions takes polynomial space. Local computations between plays, including LP calls and feedback evaluation, have polynomial bit cost.
+
+Fix deterministic solvers and worst-case padding polynomials for the public convention. All choices at a play depend only on local data and earlier readings. On malformed histories enforce the field and computation caps, check local feasibility and fall back to the baseline on failure. In self-play the decoding and search bounds exclude this branch. The calendar charges all plays, including padding and failed passes, as required.
+\end{proof}
+
+\subsection{A one-way dependence after a merger}
+Take three interval players with losses
+\[
+ (x-2/5)(y-1/3),\qquad -(x-2/5)(y-1/3),\qquad z(1/2-xy).
+\]
+In the exact mode with zero baselines the initial singleton optima give $(1,0,0)$. Player 2 detects $1\to2$. In the next pass player 2 responds to $x=1$ by choosing $y=1$, and player 1 detects $2\to1$. For player 3 the ordered switches from $(0,0)$ to $(1,1)$ pass through $(1,0)$, so the second switch reveals $2\to3$. This one edge suffices to make both members of the merged component ancestors of player 3. There is no reverse channel from player 3.
+
+One valid plan for the pair gives $(0,0),(0,1),(1,0),(1,1)$ respective masses $2/5,1/5,4/15,2/15$. It is the product of the mixed saddle actions, so each conditional expected slope is zero. Player 3 can play one precisely on the last piece. The pair need never receive a request for that piece. They play their curves while player 3 evaluates its own feedback at an interior parameter.
+
+\section{A limitation of a fixed precision budget}\label{sec:limit}
+\begin{proposition}
+Suppose a succinct game is accessible only by current precision requests, a request for $p$ bits costs at least $p$ steps and it must be paid for in its round. Without a height promise, no uniform deterministic rule with $\poly(D)$ work per round guarantees $\poly(D,\log(T+1))$ regret in this model.
+\end{proposition}
+\begin{proof}
+On $[0,1]$ use the two losses $\pm ax$ with $a=2^{-2^k}$. Equal-length programs of size $D=O(k+1)$ with unary $k$ hide the sign. Return zero for $p<2^k$ and the exact signed dyadic thereafter. The error is at most $2^{-p}$ and the running time is polynomial in $D,p$. For any proposed polynomial budget take $k$ so large that it is below $2^k$. Both histories agree inductively, even given a common horizon. The gains against the respective constant maps zero and one are $a\sum_t x_t$ and $a(T-\sum_t x_t)$. Their sum is $aT$, which eventually exceeds twice any proposed polynomial in $D,\log(T+1)$. For an anytime rule one sign violates the bound infinitely often.
+\end{proof}
+The example requires neither strategic interaction nor numerical instability. It does require the timing condition. It does not cover indexed access to arbitrary bits, a precision computation spread over multiple rounds, or coefficients written out in binary with their full denominator length charged to $D$.
+
+\section{Scope of the result}
+The height bound plays two roles. It makes the local optimum exactly zero after a finite search, and it lets separate players coordinate their rounding with bounded memory. Verification of the plans only requires feedback on the cells they use. In particular the players need never identify the game's entire dependence graph. The construction gives polynomial resource bounds with potentially large degrees. It gives no guarantee for bandit samples or for opponents who depart from the prescribed protocol.
+
+The companion program checks finite rational examples of interpolation, switches, relaying, vertex responses, interval masses and local comparison schedules. It also illustrates alternative segment tests and fixed-point calculations. The distributed algorithm, precision estimates and complexity bounds are proved analytically.
+
+\section*{Author contributions and use of AI}
+Peiwei Wu and Qian Peng conceived the research program, selected the target problems, directed the investigation, and oversaw the verification and manuscript preparation. Computational proof exploration, verification scripts, and manuscript drafting were assisted by Antigravity and Codex; the authors take full responsibility for the mathematical correctness and exposition of the paper, and reviewed all proofs and statements during editing.
+
+\begin{thebibliography}{9}
+\bibitem{af} I. Anagnostides, G. Farina, M. Fishelson, H. Luo and J. Schneider.
+\href{https://proceedings.mlr.press/v336/anagnostides26a.html}{Swap regret minimization through response-based approachability}.
+\emph{Proceedings of the 39th Conference on Learning Theory}, PMLR 336, 195--223, 2026.
+
+\bibitem{fp} G. Farina and C. Pipis.
+\href{https://papers.neurips.cc/paper_files/paper/2024/hash/07e5845260f6f1e22c9b4e1471493056-Abstract-Conference.html}{Polynomial-time computation of exact $\Phi$-equilibria in polyhedral games}.
+\emph{Advances in Neural Information Processing Systems} 37, 4207--4234, 2024.
+
+\bibitem{gls} M. Gr\"otschel, L. Lov\'asz and A. Schrijver.
+\href{https://doi.org/10.1007/978-3-642-78240-4}{\emph{Geometric Algorithms and Combinatorial Optimization}}.
+Second edition, Springer, 1993.
+
+\bibitem{hm} S. Hart and Y. Mansour.
+\href{https://doi.org/10.1016/j.geb.2007.12.002}{How long to equilibrium? The communication complexity of uncoupled equilibrium procedures}.
+\emph{Games and Economic Behavior} 69(1), 107--126, 2010.
+
+\bibitem{kn} L. Kuipers and H. Niederreiter.
+\emph{Uniform Distribution of Sequences}. Wiley, 1974.
+
+\bibitem{mai} T. Mai.
+\href{https://arxiv.org/abs/2609.16751}{Constant swap regret in general-sum games via two-scale higher-order optimism}.
+arXiv:2609.16751, 2026.
+
+\bibitem{newman} D. J. Newman.
+\href{https://doi.org/10.1307/mmj/1028999029}{Rational approximation to $|x|$}.
+\emph{Michigan Mathematical Journal} 11(1), 11--14, 1964.
+
+\bibitem{pm} V. Pollatos and A. Marchesi.
+\href{https://arxiv.org/abs/2611.33081}{Breaking the square-root barrier for linear swap regret in polyhedral games}.
+arXiv:2611.33081, 2026.
+\end{thebibliography}
+\end{document}
